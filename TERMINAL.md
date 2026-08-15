@@ -258,14 +258,15 @@ push/PR → [Backend: go vet + go test (dengan PostgreSQL) + compile-check fungs
 3. **Ambil Org ID & Project ID** — dari folder lokal yang sudah `vercel link`:
    ```bash
    npx vercel link   # di root repo (atau folder mana pun), pilih project Vercel yang sama
-   cat .vercel/project.json   # berisi orgId dan projectId
+   cat .vercel/repo.json   # berisi orgId dan projectId (versi CLI baru; dulu project.json)
    ```
    (Folder `.vercel/` sudah masuk `.gitignore`.)
 4. **Tambahkan secrets di GitHub**: repo → **Settings → Secrets and variables → Actions** →
    buat `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`.
 
-> Catatan: job deploy Vercel menjalankan `vercel pull/build/deploy` dari **root repo** —
-> pastikan project Vercel memakai Root Directory `.` (bagian 2.1).
+> Catatan: job deploy Vercel memakai `vercel pull` + `vercel deploy --prod` dari **root repo** —
+> build dijalankan oleh **server Vercel** (bukan `--prebuilt`, yang bermasalah untuk fungsi Go:
+> error `ENOENT ... bootstrap`). Pastikan project Vercel memakai Root Directory `.` (bagian 2.1).
 
 ### 8.2 Verifikasi alur
 
