@@ -110,6 +110,21 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Cek secrets Vercel tersedia
+        shell: bash
+        run: |
+          MISSING=""
+          [ -z "${{ secrets.VERCEL_TOKEN }}" ] && MISSING="$MISSING VERCEL_TOKEN"
+          [ -z "${{ secrets.VERCEL_ORG_ID }}" ] && MISSING="$MISSING VERCEL_ORG_ID"
+          [ -z "${{ secrets.VERCEL_PROJECT_ID }}" ] && MISSING="$MISSING VERCEL_PROJECT_ID"
+          if [ -n "$MISSING" ]; then
+            echo "::error::Secret GitHub belum di-set:$MISSING"
+            echo "Buka repo → Settings → Secrets and variables → Actions → New repository secret, lalu tambahkan:"
+            echo "  VERCEL_TOKEN      = token dari vercel.com → Account → Settings → Tokens"
+            echo "  VERCEL_ORG_ID     = orgId dari \`npx vercel link\` → .vercel/project.json"
+            echo "  VERCEL_PROJECT_ID = projectId dari \`npx vercel link\` → .vercel/project.json"
+            exit 1
+          fi
       - name: Deploy ke Vercel (production)
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
