@@ -10,12 +10,20 @@
 #                      + compile-check fungsi serverless Vercel
 #   2. build-frontend: npm ci + npm run build
 #   3. deploy (hanya push ke master/main, hanya jika 1 & 2 lulus):
-#      - Vercel : deploy produksi eksplisit via CLI (dari root repo)
+#      - Vercel : vercel pull → build → deploy --prebuilt --prod (dari root repo)
 #
-# Setup sekali (lihat TERMINAL.md bagian 9):
-#   - Matikan Automatic Deployments Vercel (Settings → Git).
-#   - Buat token, lalu tambahkan secrets VERCEL_TOKEN / VERCEL_ORG_ID /
-#     VERCEL_PROJECT_ID di GitHub.
+# Bisa juga di-trigger manual: tab Actions → CI → Run workflow.
+#
+# Setup sekali (lihat TERMINAL.md bagian 8):
+#   1. Matikan Automatic Deployments Vercel (Project → Settings → Git)
+#      supaya tidak double-deploy (Vercel native + CI).
+#   2. Buat token: vercel.com → Account → Settings → Tokens → Create Token.
+#   3. Ambil Org ID & Project ID:  npx vercel link  →  cat .vercel/project.json
+#   4. Tambahkan secrets di GitHub (Settings → Secrets and variables → Actions):
+#      VERCEL_TOKEN / VERCEL_ORG_ID / VERCEL_PROJECT_ID.
+#
+# DATABASE_URL TIDAK perlu jadi secret GitHub — `vercel pull` mengunduh
+# environment variables dari project Vercel (termasuk DATABASE_URL).
 # ============================================================
 name: CI
 
@@ -23,6 +31,7 @@ on:
   push:
     branches: [master, main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -84,12 +93,23 @@ jobs:
         run: npm run build
 
   deploy:
-    name: Deploy ke Vercel
+    name: Deploy ke Vercel (production)
     if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
     needs: [test-backend, build-frontend]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # vercel build mengkompilasi fungsi Go (api/[...all].go) dan build
+      # frontend secara lokal — jadi Go dan Node wajib ada di runner.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - name: Deploy ke Vercel (production)
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
