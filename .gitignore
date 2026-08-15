@@ -1,0 +1,24 @@
+# Internal tool (Freebuff)
+.freebuff/
+
+# Backend
+backend/data.json
+backend/data.json.tmp
+backend/*.exe
+backend/*.exe~
+backend/server.log
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/vite.log
+
+# Env files (nilai asli tidak boleh di-commit; .env.example tetap dilacak)
+.env
+.env.*
+!.env.example
+!frontend/.env.example
+
+# OS
+.DS_Store
+Thumbs.db
