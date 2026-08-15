@@ -1,4 +1,4 @@
-package main
+package perpustakaan
 
 import (
 	"context"
@@ -99,8 +99,10 @@ func runMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 			_ = tx.Rollback(ctx)
 			return fmt.Errorf("migrasi %d (%s) gagal: %w", m.Version, m.Name, err)
 		}
+		// ON CONFLICT: bila dua instance (mis. cold start serverless) menjalankan
+		// migrasi yang sama bersamaan, instance kedua tidak error.
 		if _, err := tx.Exec(ctx,
-			`INSERT INTO schema_migrations (version, name) VALUES ($1, $2)`, m.Version, m.Name); err != nil {
+			`INSERT INTO schema_migrations (version, name) VALUES ($1, $2) ON CONFLICT (version) DO NOTHING`, m.Version, m.Name); err != nil {
 			_ = tx.Rollback(ctx)
 			return fmt.Errorf("migrasi %d (%s) gagal mencatat versi: %w", m.Version, m.Name, err)
 		}

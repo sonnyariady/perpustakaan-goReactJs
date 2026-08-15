@@ -35,12 +35,16 @@ if [ "$DRY_RUN" -eq 0 ] && [ -z "$MESSAGE" ]; then
   exit 1
 fi
 
-# ---------- 1/3 Validasi backend ----------
-echo "==> [1/3] Validasi backend: go vet + go test ./..."
+# ---------- 1/4 Validasi backend ----------
+echo "==> [1/4] Validasi backend: go vet + go test ./..."
 ( cd backend && go vet ./... && go test ./... )
 
-# ---------- 2/3 Validasi frontend ----------
-echo "==> [2/3] Validasi frontend: npm run build"
+# ---------- 1b/4 Compile-check fungsi serverless Vercel ----------
+echo "==> [1b/4] Compile-check fungsi serverless Vercel (api/[...all].go)"
+bash scripts/check-vercel-function.sh
+
+# ---------- 2/4 Validasi frontend ----------
+echo "==> [2/4] Validasi frontend: npm run build"
 ( cd frontend && { [ -d node_modules ] || npm ci; } && npm run build )
 
 echo "==> Validasi selesai — semua lulus ✓"
@@ -52,8 +56,8 @@ if [ "$DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
-# ---------- 3/3 Commit & push ----------
-echo "==> [3/3] Commit & push ..."
+# ---------- 3/4 Commit & push ----------
+echo "==> [3/4] Commit & push ..."
 git add -A
 if git diff --cached --quiet; then
   echo "Tidak ada perubahan untuk di-commit."

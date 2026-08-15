@@ -22,18 +22,22 @@ Aplikasi manajemen perpustakaan sederhana: mencatat **jenis (kategori) buku**, *
 
 ```bash
 cd backend
-go run .
+go run ./cmd/perpustakaan
 ```
 
 Server membaca `PORT` (default `8080`) dan `DATA_PATH` (default `data.json`).
 Saat pertama kali dijalankan, aplikasi otomatis mengisi data contoh (12 buku dari 5 kategori + 5 peminjam + beberapa catatan peminjaman).
+
+> Entry point ada di `backend/cmd/perpustakaan/main.go`; paket `perpustakaan`
+> (di `backend/`) adalah library yang dipakai server standalone **dan** fungsi
+> serverless Vercel (`api/[...all].go`).
 
 ### Pakai PostgreSQL (opsional — direkomendasikan untuk deploy)
 
 Setel env **`DATABASE_URL`** dengan string koneksi PostgreSQL, misalnya dari **Neon** (free tier):
 
 ```bash
-DATABASE_URL="postgresql://user:password@ep-example-xxxx.region.aws.neon.tech/perpustakaan?sslmode=require" go run .
+DATABASE_URL="postgresql://user:password@ep-example-xxxx.region.aws.neon.tech/perpustakaan?sslmode=require" go run ./cmd/perpustakaan
 ```
 
 Saat `DATABASE_URL` ada, backend otomatis:
@@ -48,7 +52,7 @@ Tanpa `DATABASE_URL`, backend tetap memakai file JSON seperti sebelumnya (cocok 
 ```bash
 # Npgsql:  Host=localhost;Port=5432;Database=PerpusGoDb;Username=appuser;Password=AppPass123
 # Go/pgx:
-DATABASE_URL="postgres://appuser:AppPass123@localhost:5432/PerpusGoDb?sslmode=disable" go run .
+DATABASE_URL="postgres://appuser:AppPass123@localhost:5432/PerpusGoDb?sslmode=disable" go run ./cmd/perpustakaan
 ```
 
 Jika database belum ada, buat dulu dengan utility bawaan (konek via DB admin, mis. `postgres`):
@@ -127,8 +131,11 @@ container membutuhkan volume yang bisa ditulis — disarankan tetap pakai Postgr
 ### Build produksi
 
 ```bash
-cd backend && go build -o perpustakaan .
+cd backend && go build -o perpustakaan ./cmd/perpustakaan
 cd frontend && npm run build   # hasil di frontend/dist
+
+# Compile-check fungsi serverless Vercel (api/[...all].go)
+bash scripts/check-vercel-function.sh
 ```
 
 ## REST API
@@ -159,64 +166,73 @@ Jika jumlah melebihi stok tersedia, API mengembalikan `400` dengan pesan error.
 ## Deploy (publish ke internet)
 
 > **Panduan langkah demi langkah dari nol sampai selesai ada di [`TERMINAL.md`](./TERMINAL.md)**
-> (Neon → Render → Vercel, lengkap dengan verifikasi & troubleshooting).
+> (Neon → Vercel, lengkap dengan verifikasi & troubleshooting).
 
-Karena aplikasi ini terdiri dari backend Go dan frontend React, rekomendasi arsitektur deploy:
+Arsitektur deploy sekarang **semua di Vercel** (satu project) + database Neon:
 
 | Komponen | Tempat | Alasan |
 |---|---|---|
-| Database | **Neon** (free tier, serverless Postgres) | Data persisten, gratis, tanpa perlu mengelola server DB |
-| Backend | **Render** / **Railway** / **Fly.io** (free tier) atau VPS | Menjalankan proses Go terus-menerus; data ada di Neon jadi restart aman |
-| Frontend | **Vercel** / Netlify | Build Vite React gratis & mudah (hubungkan repo Git) |
+| Database | **Neon** (free tier, serverless Postgres) | Data persisten di cloud, gratis, tanpa mengelola server DB |
+| Backend | **Vercel** (fungsi serverless Go `api/[...all].go`) | Satu project dengan frontend — tanpa server terpisah, tanpa CORS |
+| Frontend | **Vercel** (React/Vite statis) | Build & hosting gratis; `/api/*` di-handle fungsi Go di project yang sama |
 
-### Langkah deploy dengan Neon (opsi paling umum)
+Backend diubah menjadi **fungsi serverless** (`api/[...all].go` memanggil `ServeHTTP` dari paket `perpustakaan`), jadi tidak perlu server berjalan terus. Data tetap persisten di Neon — aman terhadap cold start & redeploy.
 
-1. **Buat database di Neon** (neon.tech → New Project). Salin **connection string** (tab *Connect* → *Connection string*, mode *Prisma/PSL* atau *SQL*):
+### Langkah deploy (Neon + Vercel)
+
+1. **Buat database di Neon** (neon.tech → New Project). Salin **connection string** (tab *Connect* → *Connection string*):
    ```
    postgresql://neondb_owner:xxxx@ep-xxx-xxx.region.aws.neon.tech/neondb?sslmode=require
    ```
-2. **Backend** di Render/Railway: buat service dari repo, perintah build `go build -o perpustakaan .`, perintah start `./perpustakaan`. Set env **`DATABASE_URL`** = connection string Neon di atas (dan `PORT` — platform menyediakannya). Data otomatis terseed & tersimpan di Neon.
-3. **Frontend** di Vercel: `vercel` (atau hubungkan repo). Build otomatis `npm run build`. Set Environment Variable **`VITE_API_URL=https://perpustakaan-api.onrender.com`** — frontend sudah membaca variabel ini untuk memanggil API lintas domain (CORS backend sudah diizinkan).
-4. Selesai — buka URL Vercel, aplikasi siap dipakai. Data peminjaman tersimpan di Neon dan tetap ada meskipun service backend di-restart/redeploy.
+2. **Vercel** → *Add New* → *Project* → import repo ini.
+   - **Root Directory: `.`** (root repo — jangan pilih `frontend`).
+   - **Environment Variables**: isi **`DATABASE_URL`** = connection string Neon di atas. Hapus `PORT` (tidak dipakai serverless).
+   - Build & fungsi Go dikonfigurasi otomatis lewat **`vercel.json`** di root.
+3. **Deploy** — pertama kali, fungsi Go otomatis menjalankan migrasi skema + seed data ke Neon.
+4. Buka URL Vercel (`https://<project>.vercel.app`) — aplikasi live, data tersimpan di Neon.
 
-> ⚠️ Vercel sendiri adalah platform *serverless*: backend Go kita berupa server HTTP berjalan terus, jadi tetap lebih cocok di Render/Railway/Fly (atau VPS). Bagian yang tadinya tidak persisten — file JSON — kini **tidak lagi menjadi masalah** karena semua data disimpan di PostgreSQL (Neon).
+> ⚠️ Vercel membaca `.env.example` di root saat import — hanya **`DATABASE_URL`** yang perlu diisi; variabel lain sudah dikomentari agar tidak ikut terdeteksi.
 
 ### File konfigurasi siap pakai
 
-- **`render.yaml`** — Blueprint Render untuk backend: build `go build`, start `./perpustakaan`, health check `/api/health`, dan `DATABASE_URL` dengan `sync: false` (Render meminta diisi saat setup Blueprint). Ada juga alternatif yang dikomentari: frontend ikut di Render (static site) atau pakai Render Postgres bawaan.
-- **`.env.example`** — dokumentasi semua variabel (backend: `DATABASE_URL`, `PORT`, `DATA_PATH`; frontend: `VITE_API_URL`).
-- **`frontend/.env.example`** — template env Vite (salin ke `frontend/.env` atau isi di dashboard Vercel).
-- **`frontend/vercel.json`** — konfigurasi Vercel: **rewrite `/api/*` ke backend Render** (jadi `VITE_API_URL` tidak wajib) + **fallback SPA** (semua path lain → `index.html`).
+- **`vercel.json`** (root) — konfigurasi satu project: `buildCommand` build frontend (`cd frontend && npm ci && npm run build`), `outputDirectory: frontend/dist`, fungsi Go `api/[...all].go` (maxDuration 30s, region `sin1` dekat Neon Singapore), dan **fallback SPA** (semua path non-`/api` → `index.html`).
+- **`api/[...all].go`** — fungsi serverless catch-all: seluruh `/api/*` diteruskan ke routing aplikasi.
+- **`go.mod`** (root) — modul Vercel: memakai paket backend via `replace peminjaman-buku => ./backend`.
+- **`.env.example`** — dokumentasi variabel; hanya `DATABASE_URL` aktif (dipakai fungsi serverless), sisanya untuk mode lokal/Docker.
+- **`scripts/check-vercel-function.sh`** — compile-check lokal fungsi `api/[...all].go` (Go lokal tidak bisa membangun file bernama kurung siku; skrip ini menyalinnya ke nama aman).
 
 Alur cepat:
 
 1. Buat database di **Neon**, salin connection string.
-2. **Render** → *New* → *Blueprint* → pilih repo → isi `DATABASE_URL` saat diminta (backend otomatis migrasi + seed). Dapatkan URL backend, mis. `https://perpustakaan-api.onrender.com`.
-3. **Vercel** → import repo (root directory `frontend`).
-4. **Pilih salah satu cara menghubungkan API:**
-   - **Lewat rewrite (tanpa env var):** ubah `destination` di `frontend/vercel.json` menjadi URL backend Anda (default sudah `https://perpustakaan-api.onrender.com`). Keuntungan: same-origin, tidak ada CORS.
-   - **Langsung (tanpa ubah file):** set env `VITE_API_URL` = URL backend Render di dashboard Vercel (panggilan API langsung, melewati satu hop).
-5. Buka URL Vercel — aplikasi siap.
+2. **Vercel** → import repo (root directory `.`) → isi env `DATABASE_URL` → Deploy.
+3. Buka URL Vercel — aplikasi siap. `/api/*` ditangani fungsi Go di project yang sama (same-origin, tanpa CORS, tanpa env tambahan).
 
-> ⚠️ Plan gratis Render membuat instance **tidur** setelah ~15 menit tanpa traffic (cold start beberapa detik saat dipanggil lagi).
-
-Alternatif **semua dalam satu VPS**: jalankan `perpustakaan` binary dengan systemd (env `DATABASE_URL` menunjuk ke Neon), dan sajikan `frontend/dist` memakai Nginx/Caddy sebagai reverse proxy ke `localhost:8080`.
+Alternatif **semua dalam satu VPS/Docker**: backend standalone (`cmd/perpustakaan`) + frontend build + PostgreSQL — lihat bagian *Menjalankan dengan Docker (compose)*.
 
 ## Struktur
 
 ```
+api/
+  [...all].go       # fungsi serverless Vercel: seluruh /api/* → ServeHTTP (paket perpustakaan)
 backend/
-  main.go         # entry point: pilih penyimpanan (PostgreSQL jika DATABASE_URL ada, selain itu JSON)
-  models.go       # struktur data (kategori, buku, peminjam, peminjaman)
-  store_iface.go  # interface Store (dipakai handler, tidak peduli backend penyimpanannya)
-  store.go        # JSONStore: penyimpanan file JSON + validasi bisnis
-  pgstore.go      # PGStore: penyimpanan PostgreSQL (pgx) + migrasi skema otomatis
-  seed.go         # katalog data contoh (dipakai kedua store)
-  handlers.go     # routing & handler REST API
+  server.go         # Run() (server standalone) + ServeHTTP (entry point serverless, lazy init)
+  cmd/perpustakaan/ # entry point binary standalone (go run ./cmd/perpustakaan)
+  models.go         # struktur data (kategori, buku, peminjam, peminjaman)
+  store_iface.go    # interface Store (dipakai handler, tidak peduli backend penyimpanannya)
+  store.go          # JSONStore: penyimpanan file JSON + validasi bisnis
+  pgstore.go        # PGStore: penyimpanan PostgreSQL (pgx) + migrasi skema otomatis
+  migrations.go     # migrasi skema berversi (schema_migrations)
+  seed.go           # katalog data contoh (dipakai kedua store)
+  handlers.go       # routing & handler REST API
+  tools/mkdb/       # utility membuat database (CREATE DATABASE via DB admin)
+scripts/
+  check-vercel-function.sh  # compile-check lokal api/[...all].go
 frontend/
   src/
     App.jsx              # kerangka aplikasi + navigasi sidebar
-    api.js               # klien HTTP ke backend (baca VITE_API_URL saat deploy)
+    api.js               # klien HTTP ke backend (same-origin /api; VITE_API_URL opsional)
     components/          # Dashboard, Kategori, Buku, Peminjam, Peminjaman, Modal, Alert
     styles.css           # gaya global
+vercel.json   # konfigurasi deploy Vercel (build frontend + fungsi Go + SPA fallback)
+go.mod        # modul root Vercel (replace peminjaman-buku => ./backend)
 ```

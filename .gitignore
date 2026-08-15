@@ -14,6 +14,9 @@ frontend/dist/
 frontend/vite.log
 frontend/.vercel/
 
+# Vercel (config lokal vercel CLI — dibuat saat vercel link)
+.vercel/
+
 # Env files (nilai asli tidak boleh di-commit; .env.example tetap dilacak)
 .env
 .env.*

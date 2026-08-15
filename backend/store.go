@@ -1,4 +1,4 @@
-package main
+package perpustakaan
 
 import (
 	"encoding/json"
@@ -47,6 +47,14 @@ func NewJSONStore(path string) (*JSONStore, error) {
 
 // Close tidak melakukan apa-apa untuk JSONStore (disediakan untuk interface).
 func (s *JSONStore) Close() {}
+
+// SeedIfEmpty mengisi data contoh bila penyimpanan kosong.
+func (s *JSONStore) SeedIfEmpty() error {
+	if s.Empty() {
+		s.Seed()
+	}
+	return nil
+}
 
 func (s *JSONStore) Empty() bool {
 	s.mu.Lock()

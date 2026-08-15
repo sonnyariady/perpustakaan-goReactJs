@@ -13,7 +13,7 @@ RUN go mod download
 
 # Build binary (tanpa CGO — pgx murni Go; strip simbol untuk ukuran kecil)
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/perpustakaan .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/perpustakaan ./cmd/perpustakaan
 
 # ---- Stage 2: runtime ----
 FROM alpine:3.20

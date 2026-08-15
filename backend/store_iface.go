@@ -1,4 +1,4 @@
-package main
+package perpustakaan
 
 import "time"
 
@@ -33,6 +33,10 @@ type Store interface {
 
 	// Seed mengisi data contoh bila penyimpanan kosong.
 	Seed()
+
+	// SeedIfEmpty mengisi data contoh bila kosong, aman untuk inisialisasi
+	// bersamaan (serverless): hanya satu pemanggil yang men-seed.
+	SeedIfEmpty() error
 
 	Close()
 }

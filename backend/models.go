@@ -1,4 +1,4 @@
-package main
+package perpustakaan
 
 // Category adalah jenis/kategori buku, misal: Olahraga, Agama, Teknologi.
 type Category struct {

@@ -1,5 +1,6 @@
-// Basis URL API. Saat pengembangan memakai proxy Vite (kosong), saat deploy
-// isi dengan URL backend, mis. VITE_API_URL=https://perpustakaan-api.onrender.com
+// Basis URL API. Default kosong = same-origin /api (dipakai saat development
+// via proxy Vite, dan di produksi karena frontend & API satu project Vercel).
+// Hanya isi VITE_API_URL bila backend di-deploy terpisah.
 const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 
 async function req(path, options = {}) {

@@ -1,4 +1,4 @@
-package main
+package perpustakaan
 
 import (
 	"context"
@@ -42,6 +42,28 @@ func (s *PGStore) migrate(ctx context.Context) error {
 }
 
 func (s *PGStore) Close() { s.pool.Close() }
+
+// SeedIfEmpty mengisi data contoh bila database kosong. Menggunakan kunci
+// advisory agar aman bila beberapa instance (mis. cold start serverless)
+// melakukan inisialisasi bersamaan — hanya satu yang men-seed.
+func (s *PGStore) SeedIfEmpty() error {
+	ctx := context.Background()
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(7270001)`); err != nil {
+		return err
+	}
+	defer func() { _, _ = conn.Exec(ctx, `SELECT pg_advisory_unlock(7270001)`) }()
+
+	if s.Empty() {
+		s.Seed()
+	}
+	return nil
+}
 
 func (s *PGStore) Empty() bool {
 	ctx := context.Background()
