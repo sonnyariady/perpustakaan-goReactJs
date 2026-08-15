@@ -12,6 +12,7 @@ backend/server.log
 frontend/node_modules/
 frontend/dist/
 frontend/vite.log
+frontend/.vercel/
 
 # Env files (nilai asli tidak boleh di-commit; .env.example tetap dilacak)
 .env

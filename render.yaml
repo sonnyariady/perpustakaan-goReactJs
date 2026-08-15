@@ -25,7 +25,9 @@ services:
     buildCommand: go build -o perpustakaan
     startCommand: ./perpustakaan
     healthCheckPath: /api/health
-    autoDeployTrigger: commit
+    # checksPass = deploy hanya jika check CI (GitHub Actions) pada commit
+    # lulus — lihat .github/workflows/ci.yml. Butuh repo terhubung ke GitHub.
+    autoDeployTrigger: checksPass
     envVars:
       # Diisi manual saat setup Blueprint (connection string Neon).
       - key: DATABASE_URL

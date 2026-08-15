@@ -1,0 +1,105 @@
+# ============================================================
+# CI — validasi (test & build), lalu auto-deploy jika semua lulus.
+#
+# Alur:
+#   1. test-backend  : go vet + go test ./... (dengan PostgreSQL service)
+#   2. build-frontend: npm ci + npm run build
+#   3. deploy (hanya push ke master/main, hanya jika 1 & 2 lulus):
+#      - Vercel : deploy produksi eksplisit via CLI
+#      - Render : TIDAK dipanggil di sini — render.yaml memakai
+#                 autoDeployTrigger: checksPass, jadi Render men-deploy
+#                 sendiri hanya ketika check CI ini hijau.
+#
+# Setup sekali (lihat TERMINAL.md bagian 9):
+#   - Vercel : matikan Automatic Deployments (Settings → Git), buat token,
+#              lalu tambahkan secrets VERCEL_TOKEN / VERCEL_ORG_ID /
+#              VERCEL_PROJECT_ID di GitHub.
+#   - Render : repo sudah terhubung; pastikan render.yaml tersync.
+# ============================================================
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-backend:
+    name: Backend — go vet + test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: appuser
+          POSTGRES_PASSWORD: AppPass123
+          POSTGRES_DB: perpustakaan_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U appuser -d perpustakaan_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: backend/go.sum
+      - name: go vet
+        run: go vet ./...
+      - name: go test (dengan PostgreSQL)
+        run: go test ./...
+        env:
+          TEST_DATABASE_URL: postgres://appuser:AppPass123@localhost:5432/perpustakaan_test?sslmode=disable
+
+  build-frontend:
+    name: Frontend — npm build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: npm ci
+        run: npm ci
+      - name: npm run build
+        run: npm run build
+
+  deploy:
+    name: Deploy ke Vercel
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+    needs: [test-backend, build-frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy frontend ke Vercel (production)
+        working-directory: frontend
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          npx vercel pull --yes --environment=production --token=$VERCEL_TOKEN
+          npx vercel build --prod --token=$VERCEL_TOKEN
+          npx vercel deploy --prebuilt --prod --token=$VERCEL_TOKEN
+
+      # Render: tidak perlu langkah deploy di sini — render.yaml memakai
+      # autoDeployTrigger: checksPass, Render otomatis deploy setelah
+      # seluruh check CI pada commit ini hijau.
+      - name: Info deploy Render
+        run: |
+          echo "Render men-deploy otomatis via checksPass (render.yaml) saat check CI hijau."

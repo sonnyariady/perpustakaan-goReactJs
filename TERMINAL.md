@@ -217,3 +217,144 @@ Perubahan struktur database cukup ditambahkan sebagai migrasi baru di
 
 Semua komponen di atas **gratis**. Biaya hanya muncul jika meng-upgrade plan
 (mis. Render agar tidak tidur, Neon lebih besar, Vercel Pro).
+
+---
+
+## 7. Rollback — kembali ke deploy sebelumnya
+
+### 7.1 Vercel (frontend)
+
+1. Project → tab **Deployments**.
+2. Cari deployment sukses yang ingin dipakai (yang lama).
+3. Klik menu **⋯** → **Promote to Production**.
+   - Production langsung memakai versi itu — selesai dalam hitungan detik, tanpa commit baru.
+4. Alternatif via git: `git revert <hash>` lalu push → Vercel auto redeploy.
+
+### 7.2 Render (backend)
+
+1. Dashboard service → tab **Events** (daftar deploy).
+2. Cari deploy sebelumnya → menu **⋯** → **Rollback**.
+   - Render men-deploy ulang commit tersebut; database (Neon) tidak terpengaruh.
+3. Setelah rollback, push berikutnya akan membangun di atas versi itu.
+
+> Plan berbayar Render mendukung **Blue/Green deploy** (tanpa downtime) dan rollback
+> instan. Free tier melakukan rollback dengan redeploy biasa (ada jeda singkat).
+
+### 7.3 Rollback yang melibatkan migrasi database
+
+Migrasi di project ini bersifat **aditif & idempotent** (`CREATE ... IF NOT EXISTS`,
+`ADD COLUMN`), jadi: **rollback kode aman** — kode lama tetap jalan walau tabel/kolom
+baru sudah ada di database. `schema_migrations` mencatat versi, dan versi yang sudah
+diterapkan tidak dijalankan ulang.
+
+Jika suatu saat ada migrasi **destruktif** (DROP / RENAME), lakukan penyesuaian manual
+lewat **Neon → SQL Editor** sebelum/bersamaan dengan rollback kode.
+
+---
+
+## 8. Monitoring & keep-awake (free tier)
+
+Masalah utama free tier: instance Render **tidur setelah ±15 menit tanpa traffic**, jadi
+request pertama bisa lambat (cold start). Solusinya: **ping berkala** ke backend.
+
+### 8.1 Opsi keep-awake
+
+| Opsi | Interval | Catatan |
+|---|---|---|
+| **UptimeRobot** (gratis) | 5 menit | 50 monitor gratis + notifikasi email/Telegram/Slack. Paling simpel, langsung bisa. |
+| **cron** lokal/VPS | 5–10 menit | `*/5 * * * * curl -sf https://perpustakaan-api.onrender.com/api/stats >/dev/null` |
+| **GitHub Actions** terjadwal | 5–14 menit | Gratis untuk repo publik; contoh lengkap di bawah. |
+
+Contoh `.github/workflows/keep-alive.yml` (interval 14 menit — Render tidur setelah 15):
+
+```yaml
+name: Keep Alive
+on:
+  schedule:
+    - cron: "*/14 * * * *"
+  workflow_dispatch: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping backend (cek server + database)
+        run: curl -sf https://perpustakaan-api.onrender.com/api/stats || exit 1
+```
+
+> ⚠️ Ping tiap 5 menit memakai ±720 dari 750 jam instance free Render per bulan — hampir
+> penuh. Interval 14 menit lebih hemat; UptimeRobot (5 menit) lebih aman karena ada
+> toleransi jaringan. Kalau aplikasi dipakai terus-menerus, pertimbangkan upgrade plan.
+
+### 8.2 Endpoint yang dipantau
+
+| Endpoint | Arti |
+|---|---|
+| `GET /api/health` | Server hidup (liveness). |
+| `GET /api/stats` | Server **dan** database sehat (readiness) — **lebih disarankan**, karena `health` tidak menyentuh database. |
+
+### 8.3 Notifikasi & alur tanggap
+
+1. Monitor mendeteksi turun → buka **Render → Logs** untuk melihat penyebab (mis. `FATAL` koneksi DB).
+2. Jika akibat perubahan terbaru → **Rollback** (bagian 7).
+3. Setelah hijau kembali, perbaiki kode di branch dan deploy ulang.
+4. UptimeRobot juga bisa memantau **halaman frontend** (URL Vercel) — satu monitor lagi untuk memastikan seluruh rantai (Vercel → Render → Neon) sehat.
+
+---
+
+## 9. Auto-deploy via GitHub Actions (hanya jika CI lulus)
+
+Workflow `.github/workflows/ci.yml` membuat alur otomatis:
+
+```
+push/PR → [Backend: go vet + go test (dengan PostgreSQL)] → keduanya harus HIJAU
+        → [Frontend: npm ci + npm run build]                    → lalu:
+        → Deploy Vercel (eksplisit dari CI)  +  Render deploy otomatis (checksPass)
+```
+
+- **PR** → hanya test & build (tidak deploy).
+- **Push ke `master`/`main`** → test & build, dan jika lulus **baru** deploy.
+- Render memakai `autoDeployTrigger: checksPass` di `render.yaml` — Render men-deploy
+  sendiri hanya ketika check CI pada commit itu hijau.
+
+### 9.1 Sekali setup — Vercel
+
+1. **Matikan auto-deploy bawaan Vercel** (supaya tidak double-deploy sebelum CI):
+   Project → **Settings → Git** → matikan **Automatic Deployments**.
+2. **Buat token**: vercel.com → Account → **Settings → Tokens** → *Create Token* (scope: full).
+3. **Ambil Org ID & Project ID** — dari folder lokal yang sudah `vercel link`:
+   ```bash
+   cd frontend
+   npx vercel link   # pilih project Vercel yang sama
+   cat .vercel/project.json   # berisi orgId dan projectId
+   ```
+4. **Tambahkan secrets di GitHub**: repo → **Settings → Secrets and variables → Actions** →
+   buat `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`.
+
+### 9.2 Sekali setup — Render
+
+Tidak ada secret tambahan. Pastikan:
+
+- Repo GitHub terhubung ke service Render (dari deploy Blueprint sudah otomatis).
+- `render.yaml` tersync — push pertama setelah perubahan ini akan membuat Render memakai
+  `autoDeployTrigger: checksPass`.
+
+### 9.3 Verifikasi alur
+
+1. Push perubahan:
+   ```bash
+   git add -A && git commit -m "fix: ..." && git push
+   ```
+2. Buka GitHub → tab **Actions** → workflow `CI` berjalan: test-backend → build-frontend → deploy.
+3. Tab **Checks** pada commit: Render menunggu hingga check hijau, lalu deploy backend.
+4. Vercel: deployment produksi baru muncul setelah job deploy selesai.
+5. Buka URL Vercel → data dari Neon, versi terbaru.
+
+### 9.4 Troubleshooting auto-deploy
+
+| Gejala | Solusi |
+|---|---|
+| Job `deploy` gagal di Vercel | Cek secrets `VERCEL_TOKEN`/`VERCEL_ORG_ID`/`VERCEL_PROJECT_ID`; pastikan project sudah `vercel link` dengan folder `frontend`. |
+| Render tidak deploy walau CI hijau | Pastikan `render.yaml` tersync (lihat Events), repo terhubung, dan `autoDeployTrigger: checksPass` terpasang. |
+| Double deploy (Vercel deploy 2×) | Automatic Deployments Vercel masih aktif — matikan (9.1 langkah 1). |
+| CI merah karena test PostgreSQL | Workflow sudah menyediakan service PostgreSQL; jika Anda memakai `TEST_DATABASE_URL` sendiri, sesuaikan nama DB di service. |

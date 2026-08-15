@@ -102,6 +102,8 @@ npm run dev
 
 Buka **http://localhost:5173**. Permintaan `/api/*` diteruskan (proxy Vite) ke backend di port 8080.
 
+Validasi + commit + push sekali jalan (butuh bash): `./deploy.sh "Pesan commit"` — uji dulu tanpa commit dengan `./deploy.sh --dry-run`.
+
 ### Menjalankan dengan Docker (compose)
 
 Seluruh aplikasi (PostgreSQL + backend Go + frontend nginx) dalam satu perintah:
