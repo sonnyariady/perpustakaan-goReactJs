@@ -102,6 +102,26 @@ npm run dev
 
 Buka **http://localhost:5173**. Permintaan `/api/*` diteruskan (proxy Vite) ke backend di port 8080.
 
+### Menjalankan dengan Docker (compose)
+
+Seluruh aplikasi (PostgreSQL + backend Go + frontend nginx) dalam satu perintah:
+
+```bash
+docker compose up --build
+# buka http://localhost:8080
+```
+
+- Data PostgreSQL tersimpan di volume `pgdata` → **persisten** walau container dihapus.
+- Migrasi skema & seed berjalan otomatis saat backend start.
+- Frontend (nginx) memproksi `/api` ke backend → same-origin, tanpa CORS.
+
+Untuk VPS/cloud, tinggal copy folder project ke server lalu `docker compose up -d --build`
+(atau push image ke registry: `docker build -t user/perpustakaan-backend ./backend`).
+
+Catatan: backend container berjalan sebagai user non-root. Mode file JSON di dalam
+container membutuhkan volume yang bisa ditulis — disarankan tetap pakai PostgreSQL
+(`DATABASE_URL`) seperti di compose.
+
 ### Build produksi
 
 ```bash
@@ -135,6 +155,9 @@ curl -X POST http://localhost:8080/api/loans \
 Jika jumlah melebihi stok tersedia, API mengembalikan `400` dengan pesan error.
 
 ## Deploy (publish ke internet)
+
+> **Panduan langkah demi langkah dari nol sampai selesai ada di [`TERMINAL.md`](./TERMINAL.md)**
+> (Neon → Render → Vercel, lengkap dengan verifikasi & troubleshooting).
 
 Karena aplikasi ini terdiri dari backend Go dan frontend React, rekomendasi arsitektur deploy:
 

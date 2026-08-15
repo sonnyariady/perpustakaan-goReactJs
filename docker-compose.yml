@@ -1,0 +1,49 @@
+# ============================================================
+# Jalankan seluruh aplikasi (PostgreSQL + backend Go + frontend):
+#   docker compose up --build
+# Buka http://localhost:8080
+#
+# - Data PostgreSQL tersimpan di volume "pgdata" (persisten).
+# - Migrasi skema & seed data berjalan otomatis saat backend start.
+# - Frontend (nginx) memproksi /api ke backend — same-origin, tanpa CORS.
+# ============================================================
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: appuser
+      POSTGRES_PASSWORD: AppPass123
+      POSTGRES_DB: perpustakaan
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U appuser -d perpustakaan"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgres://appuser:AppPass123@db:5432/perpustakaan?sslmode=disable
+      PORT: "8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  pgdata:
